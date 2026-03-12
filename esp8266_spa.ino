@@ -14,8 +14,8 @@
 #define WIFI_PASSWORD "YOURWIFIPASS"
 #define BROKER "YOURBROKERIP"
 
-#define STRON String("ON").c_str()
-#define STROFF String("OFF").c_str()
+#define STRON "ON"
+#define STROFF "OFF"
 
 #define TX485 D1
 #define RLY1  D7
@@ -38,7 +38,7 @@ ESP8266HTTPUpdateServer httpUpdater;
 WiFiClient wifiClient;
 PubSubClient mqtt(wifiClient);
 
-uint8_t x, i, j;
+uint8_t x, i;
 
 uint8_t last_state_crc = 0x00;
 uint8_t send = 0x00;
@@ -121,10 +121,11 @@ void callback(char* p_topic, byte * p_payload, unsigned int p_length) {
 
   // handle message topic
   if (topic.startsWith("Spa/relay/")) {
-    bool newstate = 0;
+    uint8_t newstate = HIGH; // default safe/off
 
     if (payload.equals("ON")) newstate = LOW;
     else if (payload.equals("OFF")) newstate = HIGH;
+    else return; // ignore unknown payload
 
     if (topic.charAt(10) == '1') {
       pinMode(RLY1, INPUT);
@@ -307,18 +308,20 @@ void loop() {
 
         // 8: Hour & 9: Minute => Time
         if (Q_in[8] < 10) s = "0"; else s = "";
-        s = String(Q_in[8]) + ":";
+        s += String(Q_in[8]) + ":";
         if (Q_in[9] < 10) s += "0";
         s += String(Q_in[9]);
         mqtt.publish("Spa/state/time", s.c_str());
 
-        // 10: Heating Mode
+        // 10: Heating Mode (0=Ready, 1=Rest, 3=Ready in Rest)
         switch (Q_in[10]) {
-          case 0: mqtt.publish("Spa/state/heatingmode", STRON);
+          case 0:
           case 3:
+            mqtt.publish("Spa/state/heatingmode", STRON);
             SpaState.restmode = 0;
             break;
-          case 1: mqtt.publish("Spa/state/heatingmode", STROFF);
+          case 1:
+            mqtt.publish("Spa/state/heatingmode", STROFF);
             SpaState.restmode = 1;
             break;
         }
@@ -326,7 +329,7 @@ void loop() {
         // 15: Flags Byte 10 / Heat status
         d = Q_in[15] >> 4;
         if (d == 0) mqtt.publish("Spa/state/heatstate", STROFF);
-        else if (d == 1) s = mqtt.publish("Spa/state/heatstate", STRON);
+        else if (d == 1) mqtt.publish("Spa/state/heatstate", STRON);
 
         // 16: Flags Byte 11
         if (bitRead(Q_in[16], 1) == 1) {
